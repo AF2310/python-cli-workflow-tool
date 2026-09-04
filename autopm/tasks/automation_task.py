@@ -6,10 +6,11 @@ from pathlib import Path
 
 from rich.panel import Panel
 
-from ..platform_ops import create_issue_both_platforms, export_copilot_prompt
+from ..platform_ops import create_issue_both_platforms, export_ai_prompt
 from ..tasks.security_task import security_review_handler
 from ..tasks.standup_task import daily_standup_handler, personal_sm_handler, sprint_summary_handler
 from ..storage import get_current_sprint, load_data
+from ..context import AutoPMContext
 
 
 AUTOMATION_CONFIG_PATH = Path(".autopm") / "automation.json"
@@ -79,7 +80,7 @@ py "%REPO_ROOT%\auto_pm.py" on-commit --message "%COMMIT_MSG%" --from-hook
 """
     bat_hook.write_text(bat_content, encoding="utf-8")
 
-    ctx.console.print(f"[green]✅ Commit hooks installed: {sh_hook} and {bat_hook}[/green]")
+    ctx.console.print(f"[green]OK Commit hooks installed: {sh_hook} and {bat_hook}[/green]")
 
 
 def _write_startup_scripts(ctx) -> None:
@@ -106,7 +107,7 @@ py "$project_root/auto_pm.py" session-start
         encoding="utf-8",
     )
 
-    ctx.console.print(f"[green]✅ Startup scripts created: {cmd_script} and {sh_script}[/green]")
+    ctx.console.print(f"[green]OK Startup scripts created: {cmd_script} and {sh_script}[/green]")
 
 
 def _write_global_launcher(ctx) -> Path:
@@ -193,7 +194,7 @@ py "$AUTOPM_SCRIPT" "$@"
 
 
 def install_automation_handler(
-    ctx,
+    ctx: AutoPMContext,
     enable_commit_hook: bool,
     enable_project_start: bool,
     install_global_launcher: bool,
@@ -219,7 +220,7 @@ def install_automation_handler(
 
     if install_global_launcher:
         launcher_cmd = _write_global_launcher(ctx)
-        ctx.console.print(f"[green]✅ Global launcher created: {launcher_cmd}[/green]")
+        ctx.console.print(f"[green]OK Global launcher created: {launcher_cmd}[/green]")
         ctx.console.print("Add %USERPROFILE%\\.autopm\\bin to PATH, then run: autopm --help")
         ctx.console.print("For running outside the project tree: set \"AUTOPM_HOME=<project_root>\"")
 
@@ -227,7 +228,7 @@ def install_automation_handler(
     ctx.console.print("Use [bold].autopm/start_project.cmd[/bold] to begin each coding session.")
 
 
-def session_start_handler(ctx, project_goal: str | None):
+def session_start_handler(ctx: AutoPMContext, project_goal: str | None, copy_flag: bool = False, execute_flag: bool = False):
     """Run startup automation so AutoPM cooperates from the start of a coding session."""
     ctx.console.print(Panel("[bold blue]AutoPM Session Start[/bold blue]", expand=False))
 
@@ -235,7 +236,7 @@ def session_start_handler(ctx, project_goal: str | None):
     sprint = get_current_sprint(data)
 
     if sprint:
-        sprint_summary = f"Active sprint: {sprint['name']} ({sprint['start']} → {sprint['end']})"
+        sprint_summary = f"Active sprint: {sprint['name']} ({sprint['start']} -> {sprint['end']})"
     else:
         sprint_summary = "No active sprint yet. Consider running auto-sprint."
 
@@ -255,18 +256,20 @@ Please:
 3. Recommend a commit plan with 2-4 small commits.
 """
 
-    export_copilot_prompt(
+    export_ai_prompt(
         ctx,
         title="[Session Start] Coding Plan",
         body=prompt_body,
-        labels=["session-start", "copilot-task"],
+        labels=["session-start", "ai-task"],
+        copy_flag=copy_flag,
+        execute_flag=execute_flag,
     )
 
-    ctx.console.print("[green]Session-start Copilot prompt generated.[/green]")
+    ctx.console.print("[green]Session-start AI prompt generated.[/green]")
 
 
-def on_commit_handler(ctx, message: str | None, from_hook: bool):
-    """React to each commit by creating a Copilot follow-up prompt, optionally platform issues."""
+def on_commit_handler(ctx: AutoPMContext, message: str | None, from_hook: bool, copy_flag: bool = False, execute_flag: bool = False):
+    """React to each commit by creating an AI follow-up prompt, optionally platform issues."""
     config = _load_automation_config(ctx)
     if not config.get("enabled") or not config.get("react_to_commits"):
         if not from_hook:
@@ -286,11 +289,13 @@ Please provide:
 3. Suggested follow-up commit message.
 """
 
-    export_copilot_prompt(
+    export_ai_prompt(
         ctx,
         title=prompt_title,
         body=prompt_body,
-        labels=["commit-reactive", "copilot-task"],
+        labels=["commit-reactive", "ai-task"],
+        copy_flag=copy_flag,
+        execute_flag=execute_flag,
     )
 
     if config.get("create_platform_issues_on_commit"):
@@ -298,8 +303,10 @@ Please provide:
             ctx,
             title=prompt_title,
             body=prompt_body,
-            labels=["commit-reactive", "copilot-task"],
+            labels=["commit-reactive", "ai-task"],
             dry_run=False,
+            copy_flag=copy_flag,
+            execute_flag=execute_flag,
         )
 
     if not from_hook:
@@ -336,11 +343,11 @@ def _ensure_origin_remote(ctx, clone_url: str, dry_run: bool) -> None:
             ctx.console.print(f"[dim][DRY RUN] Would add git remote origin {clone_url}[/dim]")
             return
         ctx.local_repo.create_remote("origin", clone_url)
-        ctx.console.print(f"[green]✅ Added git remote origin: {clone_url}[/green]")
+        ctx.console.print(f"[green]OK Added git remote origin: {clone_url}[/green]")
 
 
 def repo_bootstrap_handler(
-    ctx,
+    ctx: AutoPMContext,
     create_repo_if_missing: bool,
     private_repo: bool,
     run_reviews: bool,
@@ -374,10 +381,10 @@ def repo_bootstrap_handler(
             else:
                 try:
                     repo = gh.get_repo(full_name)
-                    ctx.console.print(f"[green]✓ GitHub repo exists: {repo.full_name}[/green]")
+                    ctx.console.print(f"[green]OK GitHub repo exists: {repo.full_name}[/green]")
                 except Exception:
                     repo = user.create_repo(name=repo_name, private=private_repo, auto_init=False)
-                    ctx.console.print(f"[green]✅ Created GitHub repo: {repo.full_name}[/green]")
+                    ctx.console.print(f"[green]OK Created GitHub repo: {repo.full_name}[/green]")
 
                 _ensure_origin_remote(ctx, repo.clone_url, dry_run=False)
                 ctx.console.print("Run `git push -u origin <branch>` to publish local commits.")
@@ -390,3 +397,45 @@ def repo_bootstrap_handler(
         personal_sm_handler(ctx, top_n_commits=5, include_security=True)
         sprint_summary_handler(ctx, include_planning=True)
         security_review_handler(ctx, dry_run=security_dry_run or dry_run)
+
+
+def status_automation_handler(ctx: AutoPMContext):
+    """Check the status of AutoPM commit hooks in the local repository."""
+    ctx.console.print(Panel("[bold cyan]AutoPM Hooks Status[/bold cyan]", expand=False))
+    if not ctx.local_repo:
+        ctx.console.print("[yellow]No local git repository found.[/yellow]")
+        return
+        
+    sh_hook = ctx.repo_path / ".git" / "hooks" / "post-commit"
+    bat_hook = ctx.repo_path / ".git" / "hooks" / "post-commit.bat"
+    
+    sh_exists = sh_hook.exists()
+    bat_exists = bat_hook.exists()
+    
+    ctx.console.print(f"Bash post-commit hook: {'[green]Installed[/green]' if sh_exists else '[yellow]Not installed[/yellow]'}")
+    ctx.console.print(f"Batch post-commit hook: {'[green]Installed[/green]' if bat_exists else '[yellow]Not installed[/yellow]'}")
+
+
+def uninstall_automation_handler(ctx: AutoPMContext):
+    """Remove AutoPM commit hooks from the local repository."""
+    ctx.console.print(Panel("[bold yellow]AutoPM Hooks Uninstall[/bold yellow]", expand=False))
+    if not ctx.local_repo:
+        ctx.console.print("[yellow]No local git repository found.[/yellow]")
+        return
+        
+    sh_hook = ctx.repo_path / ".git" / "hooks" / "post-commit"
+    bat_hook = ctx.repo_path / ".git" / "hooks" / "post-commit.bat"
+    
+    removed_any = False
+    if sh_hook.exists():
+        sh_hook.unlink()
+        ctx.console.print("  [green]OK[/green] Removed bash post-commit hook.")
+        removed_any = True
+        
+    if bat_hook.exists():
+        bat_hook.unlink()
+        ctx.console.print("  [green]OK[/green] Removed batch post-commit hook.")
+        removed_any = True
+        
+    if not removed_any:
+        ctx.console.print("  [yellow]No AutoPM hooks were found.[/yellow]")

@@ -3,13 +3,14 @@ from rich.table import Table
 
 from ..tasks.security_task import write_full_ci_cd
 from ..storage import load_data
+from ..context import AutoPMContext
 
 
-def setup_workflow_handler(ctx):
+def setup_workflow_handler(ctx: AutoPMContext):
     write_full_ci_cd(ctx)
 
 
-def project_timeline_handler(ctx):
+def project_timeline_handler(ctx: AutoPMContext):
     ctx.console.print(Panel("[bold cyan]AutoPM Project Timeline[/bold cyan]", expand=False))
 
     _, platforms = ctx.platform_status()
@@ -26,7 +27,7 @@ def project_timeline_handler(ctx):
         for s in sprints[-5:]:
             goal = s.get("goal", "")
             goal_text = goal[:40] + "..." if len(goal) > 40 else goal
-            timeline.add_row(s.get("name", "?"), f"{s.get('start', '?')} → {s.get('end', '?')}", goal_text, s.get("status", "?"))
+            timeline.add_row(s.get("name", "?"), f"{s.get('start', '?')} -> {s.get('end', '?')}", goal_text, s.get("status", "?"))
         ctx.console.print(timeline)
     else:
         ctx.console.print("[yellow]No sprints recorded yet.[/yellow]")

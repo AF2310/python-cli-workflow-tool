@@ -1,12 +1,13 @@
 from rich.panel import Panel
 from rich.table import Table
 
+from ..context import AutoPMContext
 from ..tasks.security_task import fetch_code_scanning_alerts, summarize_alert_severity
 from ..tasks.sprint_task import calculate_planning_points
 from ..storage import get_current_sprint, get_velocity, load_data, save_data, sprint_commit_count
 
 
-def daily_standup_handler(ctx):
+def daily_standup_handler(ctx: AutoPMContext):
     """Show sprint context plus recent commit activity for daily sync."""
     ctx.console.print(Panel("[bold blue]AutoPM Daily Standup[/bold blue]", expand=False))
     data = load_data(ctx)
@@ -24,7 +25,7 @@ def daily_standup_handler(ctx):
             ctx.console.print("[yellow]No commits yet.[/yellow]")
 
 
-def personal_sm_handler(ctx, top_n_commits: int, include_security: bool):
+def personal_sm_handler(ctx: AutoPMContext, top_n_commits: int, include_security: bool):
     """Run personal scrum prompts, recent activity, and optional security snapshot."""
     ctx.console.print(Panel("[bold blue]AutoPM Personal Scrum Master[/bold blue]", expand=False))
     data = load_data(ctx)
@@ -63,7 +64,7 @@ def personal_sm_handler(ctx, top_n_commits: int, include_security: bool):
             ctx.console.print(table)
 
 
-def sprint_summary_handler(ctx, include_planning: bool):
+def sprint_summary_handler(ctx: AutoPMContext, include_planning: bool):
     """Print sprint summary and optional next-sprint allocation suggestion."""
     ctx.console.print(Panel("[bold magenta]AutoPM Sprint Summary[/bold magenta]", expand=False))
     data = load_data(ctx)
@@ -81,7 +82,7 @@ def sprint_summary_handler(ctx, include_planning: bool):
     summary.add_column("Value")
     summary.add_row("Status", latest.get("status", "unknown"))
     summary.add_row("Sprint goal", latest.get("goal", "n/a"))
-    summary.add_row("Dates", f"{latest.get('start', '?')} → {latest.get('end', '?')}")
+    summary.add_row("Dates", f"{latest.get('start', '?')} -> {latest.get('end', '?')}")
     summary.add_row("Target points", str(target))
     summary.add_row("Commits in sprint", str(commits))
     ctx.console.print(summary)
@@ -97,7 +98,7 @@ def sprint_summary_handler(ctx, include_planning: bool):
         ctx.console.print(plan)
 
 
-def retrospective_handler(ctx):
+def retrospective_handler(ctx: AutoPMContext):
     """Close active sprint and append commit count to velocity history."""
     ctx.console.print(Panel("[bold magenta]AutoPM Retrospective[/bold magenta]", expand=False))
     data = load_data(ctx)
@@ -119,7 +120,7 @@ def retrospective_handler(ctx):
     ctx.console.print(f"Commits this sprint: [cyan]{commits}[/cyan]")
 
 
-def measure_handler(ctx):
+def measure_handler(ctx: AutoPMContext):
     """Display basic commit count metric."""
     ctx.console.print(Panel("[bold cyan]AutoPM Productivity[/bold cyan]", expand=False))
     if ctx.local_repo:
@@ -128,7 +129,7 @@ def measure_handler(ctx):
         ctx.console.print("[yellow]No local git repo.[/yellow]")
 
 
-def groom_handler(ctx):
+def groom_handler(ctx: AutoPMContext):
     """Show backlog hygiene reminder."""
     ctx.console.print(Panel("[bold yellow]AutoPM Backlog Grooming[/bold yellow]", expand=False))
     ctx.console.print("Tip: Add clear acceptance criteria and labels to open issues.")

@@ -8,9 +8,10 @@ from rich.panel import Panel
 from rich.table import Table
 
 from ..platform_ops import create_issue_both_platforms
+from ..context import AutoPMContext
 
 
-def write_full_ci_cd(ctx, dry_run: bool = False):
+def write_full_ci_cd(ctx: AutoPMContext, dry_run: bool = False):
     workflow_dir = ctx.repo_path / ".github" / "workflows"
     path = workflow_dir / "ci-cd.yml"
     content = """name: AutoPM CI/CD + Full Security Review
@@ -55,7 +56,7 @@ jobs:
     ctx.console.print(f"[green]✅ Workflow created: {path}[/green]")
 
 
-def fetch_code_scanning_alerts(ctx, state: str = "open", ref: str | None = None):
+def fetch_code_scanning_alerts(ctx: AutoPMContext, state: str = "open", ref: str | None = None) -> list:
     token = None
     try:
         import os
@@ -98,16 +99,16 @@ def summarize_alert_severity(alerts: list[dict]) -> Counter:
     return counts
 
 
-def security_review_handler(ctx, dry_run: bool):
+def security_review_handler(ctx: AutoPMContext, dry_run: bool):
     """Create security review issue(s) and ensure workflow file exists."""
     ctx.console.print(Panel("[bold red]AutoPM Security Review[/bold red]", expand=False))
 
     if not ctx.repo and not ctx.gl_project:
-        ctx.console.print("[yellow]No platform connected. Will export Copilot prompt only.[/yellow]")
+        ctx.console.print("[yellow]No platform connected. Will export AI prompt only.[/yellow]")
 
     write_full_ci_cd(ctx, dry_run=dry_run)
 
-    body = """**AutoPM Security Review Task for Copilot Coding Agent**
+    body = """**AutoPM Security Review Task for AI Coding Agent**
 
 Please perform a comprehensive security review.
 
@@ -120,12 +121,12 @@ Required:
         ctx,
         title="[Security] Full Automated Security Review",
         body=body,
-        labels=["security", "copilot-task", "sprint"],
+        labels=["security", "ai-task", "sprint"],
         dry_run=dry_run,
     )
 
 
-def codeql_status_handler(ctx, state: str, ref: str | None):
+def codeql_status_handler(ctx: AutoPMContext, state: str, ref: str | None):
     """Render a CodeQL alert summary table."""
     ctx.console.print(Panel("[bold red]CodeQL Status[/bold red]", expand=False))
 

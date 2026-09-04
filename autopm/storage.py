@@ -5,7 +5,13 @@ from datetime import datetime
 def load_data(ctx) -> dict:
     try:
         return json.loads(ctx.data_file.read_text(encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:
+        return {"sprints": [], "velocity_history": []}
+    except json.JSONDecodeError as e:
+        ctx.console.print(f"[yellow]Warning: data.json is corrupted ({e}). Using default data.[/yellow]")
+        return {"sprints": [], "velocity_history": []}
+    except Exception as e:
+        ctx.console.print(f"[yellow]Warning: Failed to load data.json ({e}). Using default data.[/yellow]")
         return {"sprints": [], "velocity_history": []}
 
 

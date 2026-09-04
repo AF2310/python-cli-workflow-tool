@@ -3,6 +3,10 @@ import json
 import re
 import subprocess
 
+from .templates import DEFAULT_AI_PROMPT_TEMPLATE, load_template
+from .llm_ops import execute_with_llm
+from .clipboard_ops import copy_to_clipboard
+
 
 def _slugify(text: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9]+", "-", text.strip().lower())
@@ -114,50 +118,29 @@ def _deliverables_for(task_type: str) -> list[str]:
     return checklists.get(task_type, checklists["general"])
 
 
-def _build_copilot_prompt(ctx, title: str, body: str, labels: list[str]) -> str:
+def _build_ai_prompt(ctx, title: str, body: str, labels: list[str]) -> str:
     task_type = _infer_task_type(title=title, labels=labels)
     changed = _changed_files(ctx)
     changed_text = "\n".join([f"- {item}" for item in changed]) if changed else "- none"
     labels_text = ", ".join(labels) if labels else "none"
     deliverables = "\n".join([f"- [ ] {item}" for item in _deliverables_for(task_type)])
-    return f"""# Copilot Task Prompt
-
-## Template Version
-v2
-
-## Context
-- Generated At: {datetime.now().isoformat(timespec="seconds")}
-- Repo Path: {ctx.repo_path}
-- Branch: {_git_branch(ctx)}
-- Active Sprint: {_current_sprint_name(ctx)}
-- Task Type: {task_type}
-
-### Changed Files Snapshot
-{changed_text}
-
-## Task Title
-{title}
-
-## Labels
-{labels_text}
-
-## Instructions
-You are implementing the following AutoPM task. Work in small, verifiable steps.
-
-{body}
-
-## Output Requirements
-- Explain assumptions briefly.
-- Implement code changes directly.
-- Run relevant tests/checks.
-- Summarize what changed and any follow-up steps.
-
-## Deliverables Checklist
-{deliverables}
-"""
+    
+    template = load_template(ctx, "ai_task_prompt", DEFAULT_AI_PROMPT_TEMPLATE)
+    return template.safe_substitute(
+        generated_at=datetime.now().isoformat(timespec="seconds"),
+        repo_path=str(ctx.repo_path),
+        branch=_git_branch(ctx),
+        active_sprint=_current_sprint_name(ctx),
+        task_type=task_type,
+        changed_files=changed_text,
+        title=title,
+        labels=labels_text,
+        body=body,
+        deliverables=deliverables
+    )
 
 
-def _write_copilot_prompt_file(ctx, title: str, body: str, labels: list[str], dry_run: bool) -> str:
+def _write_ai_prompt_file(ctx, title: str, body: str, labels: list[str], dry_run: bool, copy_flag: bool = False, execute_flag: bool = False) -> str:
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     filename = f"{timestamp}-{_slugify(title)}.prompt.md"
     target_path = _prompt_directory(ctx) / filename
@@ -166,33 +149,44 @@ def _write_copilot_prompt_file(ctx, title: str, body: str, labels: list[str], dr
         ctx.console.print(f"  [dim][DRY RUN] Would export prompt file: {target_path}[/dim]")
         return str(target_path)
 
-    prompt_text = _build_copilot_prompt(ctx=ctx, title=title, body=body, labels=labels)
+    prompt_text = _build_ai_prompt(ctx=ctx, title=title, body=body, labels=labels)
     target_path.write_text(prompt_text, encoding="utf-8")
-    ctx.console.print(f"  📝 Copilot prompt exported: {target_path}")
+    ctx.console.print(f"  [green]OK[/green] AI prompt exported: {target_path}")
+    
+    if copy_flag:
+        copy_to_clipboard(prompt_text, ctx.console)
+        
+    if execute_flag:
+        execute_with_llm(prompt_text, ctx.console)
+        
     return str(target_path)
 
 
-def export_copilot_prompt(ctx, title: str, body: str, labels: list[str] | None = None, dry_run: bool = False) -> str:
-    """Public helper to export a Copilot-ready prompt file."""
-    return _write_copilot_prompt_file(
+def export_ai_prompt(ctx, title: str, body: str, labels: list[str] | None = None, dry_run: bool = False, copy_flag: bool = False, execute_flag: bool = False) -> str:
+    """Public helper to export an AI-ready prompt file."""
+    return _write_ai_prompt_file(
         ctx,
         title=title,
         body=body,
         labels=labels or [],
         dry_run=dry_run,
+        copy_flag=copy_flag,
+        execute_flag=execute_flag,
     )
 
 
-def create_issue_both_platforms(ctx, title: str, body: str, labels: list | None = None, dry_run: bool = False):
+def create_issue_both_platforms(ctx, title: str, body: str, labels: list | None = None, dry_run: bool = False, copy_flag: bool = False, execute_flag: bool = False):
     labels = labels or []
     result = {"github": None, "gitlab": None, "prompt_file": None}
 
-    result["prompt_file"] = export_copilot_prompt(
+    result["prompt_file"] = export_ai_prompt(
         ctx,
         title=title,
         body=body,
         labels=labels,
         dry_run=dry_run,
+        copy_flag=copy_flag,
+        execute_flag=execute_flag,
     )
 
     if dry_run:
@@ -203,7 +197,7 @@ def create_issue_both_platforms(ctx, title: str, body: str, labels: list | None 
         try:
             issue = ctx.repo.create_issue(title=title, body=body, labels=labels)
             result["github"] = issue.number
-            ctx.console.print(f"  ✅ GitHub issue created: #{issue.number}")
+            ctx.console.print(f"  [green]OK[/green] GitHub issue created: #{issue.number}")
         except Exception as error:
             ctx.console.print(f"  [yellow]GitHub issue creation failed: {error}[/yellow]")
 
@@ -211,7 +205,7 @@ def create_issue_both_platforms(ctx, title: str, body: str, labels: list | None 
         try:
             issue = ctx.gl_project.issues.create({"title": title, "description": body, "labels": labels})
             result["gitlab"] = issue.iid
-            ctx.console.print(f"  ✅ GitLab issue created: !{issue.iid}")
+            ctx.console.print(f"  [green]OK[/green] GitLab issue created: !{issue.iid}")
         except Exception as error:
             ctx.console.print(f"  [yellow]GitLab issue creation failed: {error}[/yellow]")
 
@@ -239,7 +233,7 @@ def create_platform_milestones(ctx, sprint: dict, start, end, dry_run: bool = Fa
                 due_on=due_on,
             )
             sprint["github_milestone_number"] = m.number
-            ctx.console.print(f"  ✅ GitHub milestone: {m.title} (#{m.number})")
+            ctx.console.print(f"  [green]OK[/green] GitHub milestone: {m.title} (#{m.number})")
         except Exception as error:
             ctx.console.print(f"  [yellow]GitHub milestone failed: {error}[/yellow]")
 
@@ -254,6 +248,6 @@ def create_platform_milestones(ctx, sprint: dict, start, end, dry_run: bool = Fa
                 }
             )
             sprint["gitlab_milestone_id"] = m.id
-            ctx.console.print(f"  ✅ GitLab milestone: {m.title} (due {m.due_date})")
+            ctx.console.print(f"  [green]OK[/green] GitLab milestone: {m.title} (due {m.due_date})")
         except Exception as error:
             ctx.console.print(f"  [yellow]GitLab milestone failed: {error}[/yellow]")

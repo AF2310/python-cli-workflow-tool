@@ -7,6 +7,7 @@ from rich.table import Table
 from ..platform_ops import create_issue_both_platforms, create_platform_milestones
 from ..tasks.security_task import fetch_code_scanning_alerts
 from ..storage import get_current_sprint, get_velocity, load_data, save_data
+from ..context import AutoPMContext
 
 DEFAULT_SPRINT_GOAL = "Deliver high-value increments with automated quality & security gates"
 
@@ -15,7 +16,7 @@ def sanitize_goal(goal: str | None, default: str) -> str:
     return goal.strip() if goal and goal.strip() else default
 
 
-def calculate_planning_points(ctx, target_points: int) -> dict:
+def calculate_planning_points(ctx: AutoPMContext, target_points: int) -> dict:
     alerts = fetch_code_scanning_alerts(ctx, state="open")
     open_alerts = len(alerts)
 
@@ -41,7 +42,7 @@ def calculate_planning_points(ctx, target_points: int) -> dict:
     }
 
 
-def create_planned_tasks(ctx, sprint: dict, planning_points: dict, dry_run: bool = False):
+def create_planned_tasks(ctx: AutoPMContext, sprint: dict, planning_points: dict, dry_run: bool = False):
     items = [
         ("Feature delivery", planning_points["feature"]),
         ("Quality and tests", planning_points["quality"]),
@@ -59,12 +60,12 @@ def create_planned_tasks(ctx, sprint: dict, planning_points: dict, dry_run: bool
             ctx,
             title=f"[{sprint['name']}] {title}",
             body=body,
-            labels=["sprint", "copilot-task"],
+            labels=["sprint", "ai-task"],
             dry_run=dry_run,
         )
 
 
-def create_weekly_checkpoints(ctx, sprint: dict, start, end, dry_run: bool = False):
+def create_weekly_checkpoints(ctx: AutoPMContext, sprint: dict, start, end, dry_run: bool = False):
     total_days = (end - start).days
     if total_days < 7:
         return
@@ -83,23 +84,23 @@ def create_weekly_checkpoints(ctx, sprint: dict, start, end, dry_run: bool = Fal
             ctx,
             title=f"[{sprint['name']}] Weekly Checkpoint {index}: Mid-Sprint Review",
             body=body,
-            labels=["sprint", "checkpoint", "copilot-task"],
+            labels=["sprint", "checkpoint", "ai-task"],
             dry_run=dry_run,
         )
         cursor += timedelta(days=7)
         index += 1
 
 
-def _print_sprint_overview(ctx, sprint: dict, length: int, velocity: int, platforms: str) -> None:
+def _print_sprint_overview(ctx: AutoPMContext, sprint: dict, length: int, velocity: int, platforms: str) -> None:
     ctx.console.print(f"Sprint: [bold]{sprint['name']}[/bold]")
-    ctx.console.print(f"Window: {sprint['start']} → {sprint['end']} ({length} days)")
+    ctx.console.print(f"Window: {sprint['start']} -> {sprint['end']} ({length} days)")
     ctx.console.print(f"Goal: {sprint['goal']}")
     ctx.console.print(f"Velocity: {velocity} points")
     ctx.console.print(f"Platforms: {platforms}")
 
 
 def plan_sprint_handler(
-    ctx,
+    ctx: AutoPMContext,
     length: int,
     goal: str | None,
     auto_milestones: bool,
@@ -112,7 +113,7 @@ def plan_sprint_handler(
     """Handle sprint planning workflow."""
     ctx.console.print(Panel("[bold green]AutoPM Sprint Planning[/bold green]", expand=False))
     if dry_run:
-        ctx.console.print("[bold cyan]🔍 DRY RUN MODE — no changes will be made[/bold cyan]\n")
+        ctx.console.print("[bold cyan][DRY RUN] DRY RUN MODE - no changes will be made[/bold cyan]\n")
 
     velocity = get_velocity(ctx)
     start = datetime.now().date()
@@ -159,7 +160,7 @@ def plan_sprint_handler(
 
 
 def auto_sprint_handler(
-    ctx,
+    ctx: AutoPMContext,
     length: int,
     goal: str | None,
     force_new: bool,
@@ -178,7 +179,7 @@ def auto_sprint_handler(
         current_end = datetime.fromisoformat(current["end"]).date()
         if current_end >= today:
             ctx.console.print(
-                f"[yellow]Active sprint: {current['name']} ({current['start']} → {current['end']}). Use --force-new to create another.[/yellow]"
+                f"[yellow]Active sprint: {current['name']} ({current['start']} -> {current['end']}). Use --force-new to create another.[/yellow]"
             )
             return
 
